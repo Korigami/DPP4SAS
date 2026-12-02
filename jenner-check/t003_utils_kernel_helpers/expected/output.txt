@@ -1,0 +1,36 @@
+                                                   The Jenner System             23:31 Wednesday, December 2, 2026     1
+
+                                   Obs      COL1        COL2       COL3       COL4
+
+                                    1      0.65492    0.06872    0.00887    -0.00961
+                                    2      0.06872    0.57708    0.05296     0.03522
+                                    3      0.00887    0.05296    0.46920     0.11207
+                                    4     -0.00961    0.03522    0.11207     0.41563
+
+                                                   The Jenner System             23:31 Wednesday, December 2, 2026     2
+
+                                    Obs      COL1       COL2       COL3       COL4
+
+                                     1     0.65492    0.06872    0.00887    0.00961
+                                     2     0.06872    0.57708    0.05296    0.03522
+                                     3     0.00887    0.05296    0.46920    0.11207
+                                     4     0.00961    0.03522    0.11207    0.41563
+
+                                                   The Jenner System             23:31 Wednesday, December 2, 2026     3
+
+                                              Obs    col1    col2    col3
+
+                                               1       1       0       0
+                                               2       0       1       0
+                                               3       0       0       1
+
+                                                   The Jenner System             23:31 Wednesday, December 2, 2026     4
+
+                                                     Obs       x
+
+                                                      1     0.51339
+                                                      2     0.74696
+                                                      3     0.13661
+                                                      4     0.75284
+                                                      5     0.72828
+

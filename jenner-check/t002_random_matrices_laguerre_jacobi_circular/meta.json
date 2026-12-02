@@ -1,0 +1,7 @@
+{
+  "bundle": "t002_random_matrices_laguerre_jacobi_circular",
+  "source_file": "SAS4GL/macros/random_matrices.sas",
+  "source_blob_sha": "c790cab5d2d5de1aff7a0dbdd2f18f45b6e0e855",
+  "source_commit": "55abdc7e873cb387c4457cf820a7e1c3c7d74faf",
+  "notes": "%mu_ref_gamma_sampler_tridiag, %mu_ref_beta_sampler_tridiag, %mu_ref_unif_unit_circle_sampler (PROC IML) plus %marcenko_pasteur_law, size=6, beta=2, seed 1618; no external data; script.sas is the source file followed by the caller lines"
+}

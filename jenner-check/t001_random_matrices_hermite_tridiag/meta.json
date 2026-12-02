@@ -1,0 +1,7 @@
+{
+  "bundle": "t001_random_matrices_hermite_tridiag",
+  "source_file": "SAS4GL/macros/random_matrices.sas",
+  "source_blob_sha": "c790cab5d2d5de1aff7a0dbdd2f18f45b6e0e855",
+  "source_commit": "55abdc7e873cb387c4457cf820a7e1c3c7d74faf",
+  "notes": "%hermite_sampler_full and %mu_ref_normal_sampler_tridiag (PROC IML) plus %semi_circle_law, called with size=8, beta=2, seed 1618; no external data; script.sas is the source file followed by the caller lines"
+}

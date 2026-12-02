@@ -1,0 +1,371 @@
+1          options obs=100; /* cap input rows for the captured run */
+NOTE: Option OBS changed to 100.
+2
+3          %macro random_uni(int);
+4          	%local tmp;
+5
+6          	%let tmp = %sysfunc(dosubl('
+7          	data _null_;
+8          	call streaminit(&int.);
+9          	x = rand("uniform",0,1);
+10         /*	put x=;*/
+11         	call symputx("abc", x);
+12         	'));
+13         	&abc.
+14         %mend;
+15
+16         %macro numeric_var_count(set);
+17         	%local no_of_vars rc;
+18         	%let rc = %sysfunc(dosubl('
+19         		data _null_;
+20         			set &set;
+21         			array vars_num _numeric_;
+22         			call symputx("no_of_vars", dim(vars_num), "L");
+23         			stop;
+24         		run;
+25         		'));
+26         	&no_of_vars.
+27         %mend;
+28
+29         %macro trace(K);
+30         	%local tr trace;
+31         	%let tr=%sysfunc(
+32         			dosubl('data _null_; set &K. end=end;
+33         					array columns[*] _numeric_;
+34         					trace + columns[_N_];
+35         					if end then call symputx("trace", round(trace), "L");
+36         					run;'));
+37         	&trace
+38         %mend;
+39
+40         %macro size(set);
+41         		%local rc k;
+42                 %let rc = %sysfunc(
+43         			dosubl('data _null_; set &set end=end;
+44         					if end then call symputx("k",_N_);
+45         					run;')
+46         		);
+47                 &k
+48         %mend;
+49
+50         %macro alter_avail( avail, sel);
+51         	%let avail2 = ;
+52
+53         	%let i = 1;
+54         	%let el = %scan(&avail., &i.);
+55         	%do %while( &el. = 1 or &el. = 0);
+56
+57         		%if &i. = &sel. %then
+58         			%let avail2 = &avail2. 0;
+59         		%else
+60         			%let avail2 = &avail2. %scan(&avail., &i.);
+61
+62         		%let i = %eval( &i.+1);
+63         		%let el = %scan(&avail., &i.);
+64         	%end;
+65
+66         	&avail2.
+67         %mend;
+68
+69
+70         %macro get_avail_indices(avail);
+71         	%let ind = ;
+72         	%let i = 1;
+73         	%let el = %scan(&avail., &i.);
+74         	%do %while( &el. = 1 or &el. = 0);
+75
+76         		%if %scan(&avail., &i.) = 1 %then
+77         				%let ind = &ind. &i.;
+78
+79         		%let i = %eval( &i.+1);
+80         		%let el = %scan(&avail., &i.);
+81         	%end;
+82         	&ind.
+83         %mend;
+84
+85
+86
+87         %macro get_emp_kernel_from_sample(sample);
+88
+89         	%local no_od_samples max_index;
+90         	%let no_of_samples = %size(&sample.);%put &no_of_samples.;
+91         	%let max_index = %numeric_var_count(&sample.);
+92
+93
+94
+95         	data tmp(keep=%do i=1 %to %eval(&max_index.*&max_index.); occurence_counter&i. %end; );
+96         		do i=1 to &no_of_samples.;
+97
+98         			set &sample. end=end;
+99         			array cols[%eval(&max_index.+1)] _numeric_;
+100
+101        			array occurence_counter[%eval(&max_index.*&max_index.)] (%eval(&max_index.*&max_index.) * 0);
+102
+103        			do k=1 to &max_index.;
+104        				if cols[k+1] ne . then
+105        				do;
+106        					do l=1 to &max_index.;
+107        						if cols[l+1] ne . then
+108        						 	occurence_counter[ cols[k+1] + &max_index. * (cols[l+1]-1)] + 1;
+109
+110        					end;
+111        				end;
+112        			end;
+113        		end;
+114        	run;
+115
+116        	data emp_ker_from_&sample.(keep=col1-col&max_index.);
+117        		set tmp;
+118        		array count[*] _numeric_;
+119
+120        		array col[&max_index.] (&max_index.*0);
+121
+122        		do i=1 to &max_index.;
+123        			do j=1 to &max_index.;
+124
+125        				if i = j then
+126        					col[j] = count[j + (i-1)*&max_index.]/ &no_of_samples.;
+127        				else
+128        					do;
+129        						tmp = count[j + (j-1)*&max_index.]/ &no_of_samples.
+130        								* count[i + (i-1)*&max_index.]/ &no_of_samples.
+131        								- count[j + (i-1)*&max_index.]/ &no_of_samples.;
+132        						if tmp < 0 then
+133        							tmp = 0;
+134        						col[j] = sqrt(tmp);
+135        					end;
+136        			end;
+137        			output;
+138        		end;
+139
+140        	run;
+141
+142        	proc delete data = tmp; run;
+143
+144        %mend;
+145
+146
+147
+148        /* template for the matrix graphing */
+149        /*proc template;              */
+150        /*define statgraph heatmap;*/
+151        /*dynamic _X _Y _Z _T;       */
+152        /* begingraph;*/
+153        /* entrytitle _T;             */
+154        /*  layout overlay;*/
+155        /*    heatmapparm x=_X y=_Y colorresponse=_Z /  */
+156        /*       name="heatmap" primary=true*/
+157        /*       xbinaxis=false ybinaxis=false;  */
+158        /*    continuouslegend "heatmap";*/
+159        /*  endlayout;*/
+160        /*endgraph;*/
+161        /*end;*/
+162        /*run;*/
+163
+164        %macro plot_matrix(matrix, title);
+165        	data to_plot(keep=i j x);
+166        		set &matrix.;
+167        		array k[*] _numeric_;
+168        		i=_N_;
+169        		do j=1 to %size(&matrix.);
+170        			x = k[%size(&matrix.)+1-j];
+171        			output;
+172        		end;
+173        	run;
+174
+175        	proc sgrender data=to_plot template=Heatmap;
+176        	   dynamic _X='i' _Y='j' _Z='x' _T="&title.";
+177        	run;
+178
+179        	proc delete data = to_plot;
+180        	run;
+181        %mend;
+182
+183        %macro alter_kernel_for_comparison(kernel, com_kernel);
+184        	data &com_kernel.(drop = i j);
+185        		set &kernel.;
+186        		array Col[*] _numeric_;
+187        		do i=1 to dim(col);
+188        			if col[i] < 0 then
+189        				col[i] = - col[i];
+190        		end;
+191        	run;
+192        %mend;
+193
+194        %macro compute_K(L, K);
+195
+196        	proc iml;
+197        		use &L.; read all into L; close;
+198        		ones = I(dimension(L)[1]);
+199        		K =  ones - inv(L+ones);
+200        		create &K. from K; append from K; close K;
+201        	quit;
+202
+203        %mend;
+204
+205        %macro compute_L(K, L);
+206        	%let rank = %trace(&K.);
+207        	%let s = %size(&K.);
+208        	%if &rank. = &s. %then %do;
+209        	proc iml;
+210        		use &K.; read all into K; close;
+211        		no_of_rows = dimension(K)[1];
+212        		r = round(trace(ginv(K)*K));
+213        		if r = no_of_rows then
+214        			L = K*inv( I(no_of_rows) - K);
+215        		else
+216        			L = .;
+217        		create &L. from L; append from L; close L;
+218        	quit;
+219        	%end;
+220        %mend;
+221
+222        %macro get_eigendecomposition(matrix, eig_vals, eig_vecs);
+223        	proc iml;
+224        		use &matrix.; read all into A; close;
+225
+226        		call eigen(val, rvec, A) vecl="lvec";
+227
+228        		create &eig_vals. from val; append from val;
+229        		create &eig_vecs. from rvec; append from rvec;
+230        	quit;
+231
+232        %mend;
+233
+234        %macro generate_random(size, random_state=1);
+235        	/* generating set with size observables of random numbers from uniform distribution on (0,1) */
+236        	data r(keep=x);
+237        		call streaminit(&random_state.);
+238        		do i=1 to &size.;
+239        			x = rand("UNIFORM");
+240        			output;
+241        		end;
+242        	run;
+243        %mend;
+244
+245        %macro create_identity_matrix( size);
+246        	data unit&size.;
+247        		%do i = 1 %to &size.;
+248        			%do j=1 %to &size.;
+249        				%if &i. = &j. %then
+250        					col&j. = 1;
+251        				%else
+252        					col&j. = 0;
+253        				;
+254        			%end;
+255        			output;
+256        		%end;
+257        	run;
+258        %mend;
+259
+260        %macro matrix_K(size, rank, random_state = 0);
+261        proc iml;
+262        	call streaminit(&random_state.);
+263        	call streamrewind;
+264        	x = j(&rank.*&size.,1);
+265        	do i=1 to &rank.*&size.;
+266        		x[i] = rand('uniform');
+267        	end;
+268        	x = shape(x,&size.,&rank.);
+269        	call qr(q, r, piv, lindep, x);
+270        	I = diag(j(&size.,1))[,1:&rank.];
+271        	q = q*I;
+272        	K = q*q`;
+273        	create K from K;
+274        			append from K;
+275        	close K;
+276        quit;
+277        %mend;
+278
+279
+280        %macro random_int(n=.);
+281        %local r;
+282        %if &n = . %then %let n=100000;
+283        %let r = %sysfunc(round(%sysevalf(%sysfunc(ranuni(0))*&n)));
+284        &r.
+285        %mend;
+286
+287        /* small symmetric positive-definite L-ensemble kernel */
+288        data L;
+289        	input c1-c4;
+290        	datalines;
+295        ;
+296        run;
+NOTE: DATA WORK.L
+
+NOTE: Processing inline DATALINES (4 lines)
+
+NOTE: The data set WORK.L has 4 observations and 4 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+297
+298        %compute_K(L, K);
+NOTE: PROC IML 
+
+
+NOTE: PROC IML elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+299        proc print data=K; run;
+NOTE: PROC PRINT data=WORK.K
+
+NOTE: PROC PRINT completed: 4 observations printed, 4 variables
+
+NOTE: There were 4 observations read from the data set WORK.K.
+NOTE: PROC PRINT elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+300        %alter_kernel_for_comparison(K, K_abs);
+NOTE: DATA WORK.K_ABS
+
+WARNING: The variable j in the DROP, KEEP, or RENAME list has never been referenced.
+
+NOTE: There were 4 observations read from the data set WORK.K.
+NOTE: The data set WORK.K_ABS has 4 observations and 4 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+301        proc print data=K_abs; run;
+NOTE: PROC PRINT data=WORK.K_ABS
+
+NOTE: PROC PRINT completed: 4 observations printed, 4 variables
+
+NOTE: There were 4 observations read from the data set WORK.K_ABS.
+NOTE: PROC PRINT elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+302        %create_identity_matrix(3);
+NOTE: DATA WORK.UNIT3
+
+
+NOTE: The data set WORK.UNIT3 has 3 observations and 3 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+303        proc print data=unit3; run;
+NOTE: PROC PRINT data=WORK.UNIT3
+
+NOTE: PROC PRINT completed: 3 observations printed, 3 variables
+
+NOTE: There were 3 observations read from the data set WORK.UNIT3.
+NOTE: PROC PRINT elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+304        %generate_random(5, random_state=42);
+NOTE: DATA WORK.R
+
+
+NOTE: The data set WORK.R has 5 observations and 1 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+305        proc print data=r; run;
+NOTE: PROC PRINT data=WORK.R
+
+NOTE: PROC PRINT completed: 5 observations printed, 1 variables
+
+NOTE: There were 5 observations read from the data set WORK.R.
+NOTE: PROC PRINT elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds

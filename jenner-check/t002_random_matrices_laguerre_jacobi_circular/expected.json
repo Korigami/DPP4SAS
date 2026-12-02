@@ -1,0 +1,20 @@
+{
+  "_captured_at": "2026-12-02T23:31:48.425144Z",
+  "_captured_run_id": "r_f77dc6b02f98466fb80724d24b91b475",
+  "status": "ok",
+  "exit_code": 0,
+  "log_contains": [
+    "NOTE: PROC IML",
+    "NOTE: PROC IML elapsed:",
+    "NOTE: PROC PRINT data=WORK.LAG",
+    "NOTE: PROC PRINT completed: 6 observations printed, 1 variables"
+  ],
+  "log_does_not_contain": [
+    "ERROR:",
+    "[JENNER-ERROR"
+  ],
+  "diagnostics": {
+    "parse_warnings": [],
+    "runtime_warnings": []
+  }
+}
