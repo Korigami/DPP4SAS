@@ -1,0 +1,1061 @@
+1          options obs=100; /* cap input rows for the captured run */
+NOTE: Option OBS changed to 100.
+2
+3          %macro hermite_sampler_full(result_eigvals, size=10, beta=2, normalize=1, random_state=1618);
+4
+5          	proc iml;
+6          		call streaminit(&random_state.);
+7
+8          		result_eigvals = shape(0, &size., 1);
+9
+10         		if &beta. = 1 then
+11         			do;
+12         				A = RandNormal( &size., shape(0, &size., 1), I(&size.));
+13         				result_eigvals = eigval( A + A` )/sqrt(2) ;
+14         			end;
+15
+16         		else if &beta. = 2 then
+17         			do;
+18         				A = RandNormal( &size., shape(0, &size., 1), I(&size.));
+19         				B = RandNormal( &size., shape(0, &size., 1), I(&size.));
+20
+21         				Re_mat = A + A`;
+22         				Im_mat = B - B`;
+23
+24         				collect_matr = shape(0, 2 * &size., 2 * &size.);
+25         				/* first column */
+26         				collect_matr[1:&size.,      1:&size.] = Re_mat;
+27         				collect_matr[&size.+1:2*&size.,1:&size.] = Im_mat;
+28         				/* second column */
+29         				collect_matr[1:&size.,         &size.+1:2*&size.] = - Im_mat;
+30         				collect_matr[&size.+1:2*&size.,&size.+1:2*&size.] = Re_mat;
+31
+32         				result_eigvals = eigval(collect_matr)[{%do i=1 %to &size.; %eval(2*&i.) %end;}] / sqrt(2); /* eigevalues get doubled --- we select only one from each pair */
+33         			end;
+34
+35         		else if &beta. = 4 then
+36         			do;
+37         				A = RandNormal( &size., shape(0, &size., 1), I(&size.));
+38         				B = RandNormal( &size., shape(0, &size., 1), I(&size.));
+39         				C = RandNormal( &size., shape(0, &size., 1), I(&size.));
+40         				D = RandNormal( &size., shape(0, &size., 1), I(&size.));
+41
+42         				Re_diag  =  A + A`;
+43         				Re_ndiag = -C + C;
+44         				Im_diag  =  B - B`;
+45         				Im_ndiag =  D - D`;
+46
+47         				collect_matr = shape(0, 4 * &size., 4 * &size.);
+48
+49         				/* first column */
+50         				collect_matr[1:&size.,            1:&size.] = Re_diag;
+51         				collect_matr[&size.+1:2*&size.,   1:&size.] = Re_ndiag;
+52         				collect_matr[2*&size.+1:3*&size., 1:&size.] = Im_diag;
+53         				collect_matr[3*&size.+1:4*&size., 1:&size.] = Im_ndiag;
+54         				/* second column */
+55         				collect_matr[1:&size.,            &size.+1:2*&size.] = - Re_ndiag;
+56         				collect_matr[&size.+1:2*&size.,   &size.+1:2*&size.] = Re_diag;
+57         				collect_matr[2*&size.+1:3*&size., &size.+1:2*&size.] = Im_ndiag;
+58         				collect_matr[3*&size.+1:4*&size., &size.+1:2*&size.] = - Im_diag;
+59         				/* third column */
+60         				collect_matr[1:&size.,            2*&size.+1:3*&size.] = -Im_diag;
+61         				collect_matr[&size.+1:2*&size.,   2*&size.+1:3*&size.] = -Im_ndiag;
+62         				collect_matr[2*&size.+1:3*&size., 2*&size.+1:3*&size.] = Re_diag;
+63         				collect_matr[3*&size.+1:4*&size., 2*&size.+1:3*&size.] = Re_ndiag;
+64         				/* third column */
+65         				collect_matr[1:&size.,            3*&size.+1:4*&size.] = -Im_ndiag;
+66         				collect_matr[&size.+1:2*&size.,   3*&size.+1:4*&size.] = Im_diag;
+67         				collect_matr[2*&size.+1:3*&size., 3*&size.+1:4*&size.] = -Re_ndiag;
+68         				collect_matr[3*&size.+1:4*&size., 3*&size.+1:4*&size.] = Re_diag;
+69
+70         				result_eigvals = eigval(collect_matr)[{%do i=1 %to &size.; %eval(4*&i.) %end;}] / sqrt(2); /* eigevalues get quadrupled --- we select only one from each four */
+71         			end;
+72
+73         		else
+74         			do;
+75         				print "Beta has to be 1, 2 or 4.";
+76         				result_eigvals = .;
+77         			end;
+78
+79         		if &normalize. then
+80         			do;
+81
+82         				result_eigvals = result_eigvals / sqrt( &beta. * &size. );
+83         			end;
+84
+85         		create &result_eigvals. from result_eigvals;
+86         					append from result_eigvals;
+87
+88         	quit;
+89         %mend;
+90
+91
+92         %macro semi_circle_law(x, R=2.0);
+93         	%local ret;
+94         	%let ret = %sysevalf(
+95         					%sysevalf(
+96         						2/( %sysevalf( %sysfunc(constant(PI)) * %sysevalf(&R.*&R.) ) ) )
+97         				* %sysfunc(sqrt( %sysfunc(max( %sysevalf( %sysevalf(&R.*&R.) - %sysevalf(&x.*&x.)), 0 )) ))
+98         				);
+99         	&ret.
+100        %mend;
+101
+102        %macro mu_ref_normal_sampler_tridiag(result_eigvals, size=10, loc=0.0, scale=1.0, beta=2, normalize=1, random_state=1618);
+103
+104        	proc iml;
+105        		call streaminit(&random_state.);
+106        		if &beta. <= 0 then
+107        			do;
+108                		print "`beta` must be positive. Given: &beta.";
+109        			end;
+110        		else
+111        			do;
+112        				M = diag( RandNormal(1, shape(&loc., &size., 1), I(&size.))); /* diagonal */
+113        				do i = 1 to &size.-1;
+114        					x = sqrt( &scale. * &scale. * rand("GAMMA", &beta. * (&size. - i)/2));
+115        					M[i, i+1] = x;
+116        					M[i+1, i] = x;
+117        				end;
+118
+119        				result_eigvals = eigval(M);
+120
+121        				if &normalize. then
+122        					do;
+123        						result_eigvals = (result_eigvals - &loc.) / (sqrt(0.5 * &beta. * &size.) * &scale.) ;
+124        					end;
+125
+126        				create &result_eigvals. from result_eigvals;
+127        					append from result_eigvals;
+128        			end;
+129        	quit;
+130        %mend;
+131
+132
+133        /*
+134        	LAGUERRE
+135        */
+136
+137        %macro marcenko_pasteur_law(x, M, N, sigma=1.0); /* M >= N */
+138        	%local c Lm Lp res;
+139            %let c = %sysevalf( &N. / &M.);
+140        	%let Lm = %sysevalf(%sysevalf(&sigma. * (%sysevalf(1 - %sysfunc(sqrt(&c.)) )) )**2);
+141        	%let Lp = %sysevalf(%sysevalf(&sigma. * (%sysevalf(1 + %sysfunc(sqrt(&c.)) )) )**2);
+142
+143
+144        	%let res = %sysevalf(
+145        					%sysevalf(
+146        						%sysfunc(sqrt( %sysfunc(max( (&Lp.-&x.)*(&x.-&Lm.),0 )) ))
+147        		 				/ %sysevalf(&c.*&x.)
+148        					)
+149        					/ %sysevalf(
+150        						%sysevalf( 2*%sysfunc(constant(PI)) )
+151        						*%sysevalf(&sigma.**2)
+152        						)
+153        				);
+154        	&res.
+155        %mend;
+156
+157
+158        %macro laguerre_sampler_full(result_eigvals, M, N, beta=2, normalize=1, random_state=1618); /* maybe change N to size */
+159
+160        	proc iml;
+161        		call streaminit(&random_state.);
+162
+163        		result_eigvals = shape(0, &N., 1);
+164        		if &beta. = 1 then
+165        			do;
+166        				A = RandNormal( &N., shape(0, &M., 1), I(&M.));
+167        				result_eigvals = eigval(A * A`);
+168        			end;
+169
+170        		else if &beta. = 2 then
+171        			do;
+172        				A = RandNormal( &N., shape(0, &M., 1), I(&M.));
+173        				B = RandNormal( &N., shape(0, &M., 1), I(&M.));
+174        				Re_mat = A * A` + B * B`;
+175        				Im_mat = B * A` - A * B`;
+176
+177        				collect_matr = shape(0, 2 * &N., 2 * &N.);
+178        				/* first column */
+179        				collect_matr[1:&N.,      1:&N.] = Re_mat;
+180        				collect_matr[&N.+1:2*&N.,1:&N.] = Im_mat;
+181        				/* second column */
+182        				collect_matr[1:&N.,      &N.+1:2*&N.] = - Im_mat;
+183        				collect_matr[&N.+1:2*&N.,&N.+1:2*&N.] = Re_mat;
+184
+185        				result_eigvals = eigval(collect_matr)[{%do i=1 %to &N.; %eval(2*&i.) %end;}]; /* eigevalues get doubled --- we select only one from each pair */
+186        			end;
+187
+188        		else if &beta. = 4 then
+189        			do;
+190        				A = RandNormal( &N., shape(0, &M., 1), I(&M.));
+191        				B = RandNormal( &N., shape(0, &M., 1), I(&M.));
+192        				C = RandNormal( &N., shape(0, &M., 1), I(&M.));
+193        				D = RandNormal( &N., shape(0, &M., 1), I(&M.));
+194
+195        				Re_diag  = A*A` + B*B` + C*C` + D*D`;
+196        				Re_ndiag = A*C` + D*B` - C*A` - B*D`;
+197        				Im_diag  = B*A` - A*B` + D*C` - C*D`;
+198        				Im_ndiag = D*A` + C*B` - B*C` - A*D`;
+199
+200        				collect_matr = shape(0, 4 * &N., 4 * &N.);
+201
+202        				/* first column */
+203        				collect_matr[1:&N.,         1:&N.] = Re_diag;
+204        				collect_matr[&N.+1:2*&N.,   1:&N.] = Re_ndiag;
+205        				collect_matr[2*&N.+1:3*&N., 1:&N.] = Im_diag;
+206        				collect_matr[3*&N.+1:4*&N., 1:&N.] = Im_ndiag;
+207        				/* second column */
+208        				collect_matr[1:&N.,         &N.+1:2*&N.] = - Re_ndiag;
+209        				collect_matr[&N.+1:2*&N.,   &N.+1:2*&N.] = Re_diag;
+210        				collect_matr[2*&N.+1:3*&N., &N.+1:2*&N.] = Im_ndiag;
+211        				collect_matr[3*&N.+1:4*&N., &N.+1:2*&N.] = - Im_diag;
+212        				/* third column */
+213        				collect_matr[1:&N.,         2*&N.+1:3*&N.] = -Im_diag;
+214        				collect_matr[&N.+1:2*&N.,   2*&N.+1:3*&N.] = -Im_ndiag;
+215        				collect_matr[2*&N.+1:3*&N., 2*&N.+1:3*&N.] = Re_diag;
+216        				collect_matr[3*&N.+1:4*&N., 2*&N.+1:3*&N.] = Re_ndiag;
+217        				/* fourth column */
+218        				collect_matr[1:&N.,         3*&N.+1:4*&N.] = -Im_ndiag;
+219        				collect_matr[&N.+1:2*&N.,   3*&N.+1:4*&N.] = Im_diag;
+220        				collect_matr[2*&N.+1:3*&N., 3*&N.+1:4*&N.] = -Re_ndiag;
+221        				collect_matr[3*&N.+1:4*&N., 3*&N.+1:4*&N.] = Re_diag;
+222
+223        				result_eigvals = eigval(collect_matr)[{%do i=1 %to &N.; %eval(4*&i.) %end;}]; /* eigevalues get quadrupled --- we select only one from each four */
+224
+225        			end;
+226
+227        		else
+228        			do;
+229        				print "Beta has to be 1, 2 or 4.";
+230        				result_eigvals = .;
+231        			end;
+232
+233        		if &normalize. then
+234        			do;
+235        				result_eigvals = result_eigvals / (&beta. * &M.);
+236        			end;
+237
+238        		create &result_eigvals. from result_eigvals;
+239        					append from result_eigvals;
+240        	quit;
+241        %mend;
+242
+243
+244        %macro mu_ref_gamma_sampler_tridiag(result_eigvals, shape=1.0, scale=1.0, beta=2, size=10, normalize=1, random_state=1618);
+245
+246        	proc iml;
+247        		call streaminit(&random_state.);
+248
+249        		result_eigvals = shape(0, &size., 1);
+250        		if &beta. <= 0 then
+251        			do;
+252                		print "`beta` must be positive. Given: &beta.";
+253        				result_eigvals = .;
+254        			end;
+255        		else
+256        			do;
+257        				xi_odd = shape(0, &size., 1);
+258        				xi_even = shape(0, &size., 1);
+259
+260        				do i = 1 to &size.-1;
+261        					xi_odd[i]    = &scale. * rand("GAMMA", &beta. * (&size. - i)/2 + &shape.);
+262        					xi_even[i+1] = &scale. * rand("GAMMA", &beta. * (&size. - i)/2);
+263        				end;
+264        				xi_odd[&size.]   = &scale. * rand("GAMMA", &shape.);
+265
+266        				M = diag( xi_odd + xi_even);
+267
+268        				do i = 1 to &size.-1;
+269        					M[i+1,i] = sqrt(xi_odd[i] * xi_even[i+1]);
+270        					M[i,i+1] = sqrt(xi_odd[i] * xi_even[i+1]);
+271        				end;
+272
+273        				result_eigvals = eigval(M)[,1];
+274
+275        				if &normalize. then
+276        					do; /* potencjalnie cos nie tak */
+277        						result_eigvals = result_eigvals / (0.5 * &scale. * &beta. * (2 / &beta. * &shape. + &size. - 1));
+278        					end;
+279
+280        				create &result_eigvals. from result_eigvals;
+281        					append from result_eigvals;
+282        			end;
+283        	quit;
+284        %mend;
+285
+286
+287        /*
+288        	JACOBI
+289        */
+290
+291
+292        %macro jacobi_sampler_full(result_eigvals, M_1, M_2, N, beta=2, normalize=1, random_state=1618); /* normalization does nothing here */
+293
+294        	proc iml;
+295        		call streaminit(&random_state.);
+296
+297        		if &beta. = 1 then
+298        			do;
+299        				X = RandNormal( &N., shape(0, &M_1., 1), I(&M_1.));
+300        				Y = RandNormal( &N., shape(0, &M_2., 1), I(&M_2.));
+301
+302        				X_tmp = X*X`;
+303        				Y_tmp = Y*Y`;
+304
+305        				res_tmp = X_tmp * inv( X_tmp + Y_tmp );
+306        				result_eigvals = eigval(res_tmp)[,1];
+307        				create &result_eigvals. from result_eigvals;
+308        					append from result_eigvals;
+309        			end;
+310        		else if &beta. = 2 then
+311        			do;
+312        				A_X = RandNormal( &N., shape(0, &M_1., 1), I(&M_1.));
+313        				B_X = RandNormal( &N., shape(0, &M_1., 1), I(&M_1.));
+314        				A_Y = RandNormal( &N., shape(0, &M_2., 1), I(&M_2.));
+315        				B_Y = RandNormal( &N., shape(0, &M_2., 1), I(&M_2.));
+316
+317        				A_X_tmp = A_X*A_X` + B_X*B_X`;
+318        				B_X_tmp = B_X*A_X` - A_X*B_X`;
+319        				A_Y_tmp = A_Y*A_Y` + B_Y*B_Y`;
+320        				B_Y_tmp = B_Y*A_Y` - A_Y*B_Y`;
+321
+322        				A_to_solve = shape(0, 2*&N., 2*&N.);
+323        				B_to_solve = shape(0, 2*&N., &N.);
+324
+325        				/* first column */
+326        				A_to_solve[1:&N.,             1:&N.] = A_X_tmp` + A_Y_tmp`;
+327        				A_to_solve[&N.+1:2*&N.,       1:&N.] = B_X_tmp` + B_Y_tmp`;
+328        				/* second column */
+329        				A_to_solve[1:&N.,       &N.+1:2*&N.] = -(B_X_tmp` + B_Y_tmp`);
+330        				A_to_solve[&N.+1:2*&N., &N.+1:2*&N.] = A_X_tmp` + A_Y_tmp`;
+331
+332        				B_to_solve[1:&N.,       1:&N.] = A_X_tmp`;
+333        				B_to_solve[&N.+1:2*&N., 1:&N.] = B_X_tmp`;
+334
+335        				quot = solve(A_to_solve, B_to_solve)`;
+336
+337        				collect_mat = shape(0, 2*&N., 2*&N.);
+338        				/* first column */
+339        				collect_mat[1:&N.,             1:&N.] = quot[1:&N.,       1:&N.];
+340        				collect_mat[&N.+1:2*&N.,       1:&N.] = quot[1:&N., &N.+1:2*&N.];
+341        				/* second column */
+342        				collect_mat[1:&N.,       &N.+1:2*&N.] = -quot[1:&N., &N.+1:2*&N.];
+343        				collect_mat[&N.+1:2*&N., &N.+1:2*&N.] = quot[1:&N.,       1:&N.];
+344
+345        				result_eigvals = eigval(collect_mat)[{%do i=1 %to &N.; %eval(2*&i.) %end;},1];
+346
+347        				create &result_eigvals. from result_eigvals;
+348        					append from result_eigvals;
+349        			end;
+350
+351        		else if &beta. = 4 then
+352        			do;
+353        				A_X = RandNormal( &N., shape(0, &M_1., 1), I(&M_1.));
+354        				B_X = RandNormal( &N., shape(0, &M_1., 1), I(&M_1.));
+355        				C_X = RandNormal( &N., shape(0, &M_1., 1), I(&M_1.));
+356        				D_X = RandNormal( &N., shape(0, &M_1., 1), I(&M_1.));
+357        				A_Y = RandNormal( &N., shape(0, &M_2., 1), I(&M_2.));
+358        				B_Y = RandNormal( &N., shape(0, &M_2., 1), I(&M_2.));
+359        				C_Y = RandNormal( &N., shape(0, &M_2., 1), I(&M_2.));
+360        				D_Y = RandNormal( &N., shape(0, &M_2., 1), I(&M_2.));
+361
+362        				/* Changes in sign are because of transposition */
+363        				Re_diag_X_t  =  A_X*A_X` + B_X*B_X` + C_X*C_X` + D_X*D_X`;
+364        				Re_ndiag_X_t = -A_X*C_X` - D_X*B_X` + C_X*A_X` + B_X*D_X`;
+365        				Im_diag_X_t  = -B_X*A_X` + A_X*B_X` - D_X*C_X` + C_X*D_X`;
+366        				Im_ndiag_X_t = -D_X*A_X` - C_X*B_X` + B_X*C_X` + A_X*D_X`;
+367
+368        				Re_diag_tot_t  = Re_diag_X_t  + A_Y*A_Y` + B_Y*B_Y` + C_Y*C_Y` + D_Y*D_Y`;
+369        				Re_ndiag_tot_t = Re_ndiag_X_t - A_Y*C_Y` - D_Y*B_Y` + C_Y*A_Y` + B_Y*D_Y`;
+370        				Im_diag_tot_t  = Im_diag_X_t  - B_Y*A_Y` + A_Y*B_Y` - D_Y*C_Y` + C_Y*D_Y`;
+371        				Im_ndiag_tot_t = Im_ndiag_X_t - D_Y*A_Y` - C_Y*B_Y` + B_Y*C_Y` + A_Y*D_Y`;
+372
+373        				A_to_solve = shape(0, 4*&N., 4*&N.);
+374        				B_to_solve = shape(0, 4*&N., 2*&N.);
+375
+376        				/* first column */
+377        				A_to_solve[1:&N.,         1:&N.] = Re_diag_tot_t;
+378        				A_to_solve[&N.+1:2*&N.,   1:&N.] = - Re_ndiag_tot_t;
+379        				A_to_solve[2*&N.+1:3*&N., 1:&N.] = Im_diag_tot_t;
+380        				A_to_solve[3*&N.+1:4*&N., 1:&N.] = Im_ndiag_tot_t;
+381        				/* second column */
+382        				A_to_solve[1:&N.,         &N.+1:2*&N.] =   Re_ndiag_tot_t;
+383        				A_to_solve[&N.+1:2*&N.,   &N.+1:2*&N.] =   Re_diag_tot_t;
+384        				A_to_solve[2*&N.+1:3*&N., &N.+1:2*&N.] =   Im_ndiag_tot_t;
+385        				A_to_solve[3*&N.+1:4*&N., &N.+1:2*&N.] = - Im_diag_tot_t;
+386        				/* third column */
+387        				A_to_solve[1:&N.,         2*&N.+1:3*&N.] = - Im_diag_tot_t;
+388        				A_to_solve[&N.+1:2*&N.,   2*&N.+1:3*&N.] = - Im_ndiag_tot_t;
+389        				A_to_solve[2*&N.+1:3*&N., 2*&N.+1:3*&N.] =   Re_diag_tot_t;
+390        				A_to_solve[3*&N.+1:4*&N., 2*&N.+1:3*&N.] = - Re_ndiag_tot_t;
+391        				/* fourth column */
+392        				A_to_solve[1:&N.,         3*&N.+1:4*&N.] = - Im_ndiag_tot_t;
+393        				A_to_solve[&N.+1:2*&N.,   3*&N.+1:4*&N.] =   Im_diag_tot_t;
+394        				A_to_solve[2*&N.+1:3*&N., 3*&N.+1:4*&N.] = - Re_ndiag_tot_t;
+395        				A_to_solve[3*&N.+1:4*&N., 3*&N.+1:4*&N.] =   Re_diag_tot_t;
+396
+397        				/* first column */
+398        				B_to_solve[1:&N.,         1:&N.] =   Re_diag_X_t;
+399        				B_to_solve[&N.+1:2*&N.,   1:&N.] = - Re_ndiag_X_t;
+400        				B_to_solve[2*&N.+1:3*&N., 1:&N.] =   Im_diag_X_t;
+401        				B_to_solve[3*&N.+1:4*&N., 1:&N.] =   Im_ndiag_X_t;
+402        				/* second column */
+403        				B_to_solve[1:&N.,         &N.+1:2*&N.] =   Re_ndiag_X_t;
+404        				B_to_solve[&N.+1:2*&N.,   &N.+1:2*&N.] =   Re_diag_X_t;
+405        				B_to_solve[2*&N.+1:3*&N., &N.+1:2*&N.] =   Im_ndiag_X_t;
+406        				B_to_solve[3*&N.+1:4*&N., &N.+1:2*&N.] = - Im_diag_X_t;
+407
+408        				quot = solve(A_to_solve, B_to_solve);
+409
+410        				collect_mat = shape(0, 4*&N., 4*&N.);
+411        				/* first column */
+412        				collect_mat[1:2*&N.,             1:2*&N.] = quot[1:2*&N.,       1:2*&N.];
+413        				collect_mat[2*&N.+1:4*&N.,       1:2*&N.] = quot[2*&N.+1:4*&N., 1:2*&N.];
+414        				/* second column */
+415        				collect_mat[1:2*&N.,       2*&N.+1:4*&N.] = -quot[2*&N.+1:4*&N., 1:2*&N.];
+416        				collect_mat[2*&N.+1:4*&N., 2*&N.+1:4*&N.] = quot[1:2*&N.,        1:2*&N.];
+417
+418
+419        				result_eigvals = eigval(collect_mat)[{%do i=1 %to &N.; %eval(4*&i.) %end;},1];
+420
+421        				create &result_eigvals. from result_eigvals;
+422        					append from result_eigvals;
+423        			end;
+424
+425        		else
+426        			do;
+427        				print "Beta has to be 1, 2 or 4.";
+428        			end;
+429
+430        	quit;
+431        %mend;
+432
+433
+434        %macro wachter_law(x, M_1, M_2, N); /* M_1, M_2>=N */
+435            %local a b Lm Mp ret;
+436        	%let a = %sysevalf( &M_1. / &N.);
+437        	%let b = %sysevalf( &M_2. / &N.);
+438
+439            %let Lm = %sysevalf(
+440        		%sysevalf(
+441        			%sysfunc(sqrt(
+442        				%sysevalf(&a.
+443        					* %sysevalf(&a.
+444        						+ %sysevalf(&b. - 1)
+445        					)
+446        				)
+447        			))
+448        		- %sysfunc(sqrt(&b.))
+449        		) / %sysevalf(&a. + &b.))**2;
+450
+451            %let Lp = %sysevalf(
+452        		%sysevalf(
+453        			%sysfunc(sqrt(
+454        				%sysevalf(&a.
+455        					* %sysevalf(&a.
+456        						+ %sysevalf(&b. - 1)
+457        					)
+458        				)
+459        			))
+460        		+ %sysfunc(sqrt(&b.))
+461        		) / %sysevalf(&a. + &b.))**2;
+462
+463            %let ret = %sysevalf(
+464        					%sysevalf(
+465        						%sysevalf(
+466        							%sysevalf(&a.+&b.)
+467        							/ %sysevalf(2 * %sysfunc(constant(PI)) )
+468        						)
+469        						* %sysevalf(1/ %sysevalf(&x.*%sysevalf(1-&x.) ) )
+470        					)
+471        			* %sysfunc(sqrt( %sysfunc(max( %sysevalf( %sysevalf(&Lp.-&x.)*%sysevalf(&x.-&Lm.) ) ,0 )) ))
+472        			);
+473        	&ret.
+474        %mend;
+475
+476
+477        %macro mu_ref_beta_sampler_tridiag(result_eigvals, a, b, beta=2, size=10, normalize=1, random_state=1618); /* normalization does nothing here */
+478
+479        	proc iml;
+480        		call streaminit(&random_state.);
+481
+482        			if &beta. <= 0 then
+483        			do;
+484                		print "`beta` must be positive. Given: &beta.";
+485        			end;
+486        		else
+487        			do;
+488        				c_odd  = shape(0, &size., 1);
+489        				c_even = shape(0, &size., 1);
+490        				do i=1 to &size.-1;
+491        					c_odd[i]    = rand("BETA", &beta.*(&size. - i)/2 + &a., &beta.*(&size. - i)/2 + &b.);
+492        					c_even[i+1] = rand("BETA", &beta.*(&size. - i)/2, &beta.*(&size. - i - 1)/2 + &b. + &a.);
+493        				end;
+494        				c_odd[&size.] = rand("BETA", &a., &b.);
+495
+496        				xi_odd = (1 - c_even) # c_odd;
+497        				xi_even = shape(0, &size., 1);
+498        				xi_even[2:&size.] = (1 - c_odd[1:&size.-1]) # c_even[2:&size.];
+499
+500        				alpha_coef = xi_even + xi_odd;
+501        				beta_coef = sqrt(xi_odd[1:&size.-1] # xi_even[2:&size.]);
+502
+503        				M = diag( alpha_coef);
+504        				do i=1 to &size.-1;
+505        					M[i, i+1] = beta_coef[i];
+506        					M[i+1, i] = beta_coef[i];
+507        				end;
+508
+509        				result_eigvals = eigval(M)[,1];
+510        				create &result_eigvals. from result_eigvals;
+511        					append from result_eigvals;
+512        			end;
+513        	quit;
+514        %mend;
+515
+516        /*
+517        	CIRCULAR
+518        */
+519
+520
+521        %macro circular_sampler_full(result_eigvals, N, beta=2, haar_mode='QR', normalize=1, heurestic_fix=1, random_state=1618); /*normalization does nothing here */
+522
+523        	proc iml;
+524        		call streaminit(&random_state.);
+525
+526        		if "%upcase(&haar_mode.)" = "HERMITE" then
+527        			do;
+528
+529        				if &beta. = 1 then
+530        					do;
+531        						A = RandNormal( &N., shape(0, &N., 1), I(&N.));
+532        						eigvecs = eigvec( A + A` );
+533        						result_eigvals = eigval( eigvecs);
+534
+535        						create &result_eigvals. from result_eigvals;
+536        							append from result_eigvals;
+537        					end;
+538
+539        				else if &beta. = 2 then
+540        					do;
+541        						A = RandNormal( &N., shape(0, &N., 1), I(&N.));
+542        						B = RandNormal( &N., shape(0, &N., 1), I(&N.));
+543
+544        						Re_mat = A + A`;
+545        						Im_mat = B - B`;
+546
+547        						collect_matr = shape(0, 2 * &N., 2 * &N.);
+548        						/* first column */
+549        						collect_matr[1:&N.,      1:&N.] = Re_mat;
+550        						collect_matr[&N.+1:2*&N.,1:&N.] = Im_mat;
+551        						/* second column */
+552        						collect_matr[1:&N.,      &N.+1:2*&N.] = - Im_mat;
+553        						collect_matr[&N.+1:2*&N.,&N.+1:2*&N.] = Re_mat;
+554
+555        						eigvecs = eigvec(collect_matr);
+556        						result_eigvals = eigval(eigvecs);
+557
+558        						if &heurestic_fix. then
+559        							do;
+560        								eigvals_fixed_heur = shape(0, &N., 2);
+561        								probs_for_heurestic = shape(0, &N., 1);
+562        								call randgen(probs_for_heurestic, "Uniform");
+563
+564
+565
+566        								do i=1 to &N.;
+567        									if probs_for_heurestic[i] < 0.5 then
+568        										eigvals_fixed_heur[i,] = result_eigvals[2*i-1,];
+569        									else
+570        										eigvals_fixed_heur[i,] = result_eigvals[2*i,];
+571        								end;
+572
+573        								create &result_eigvals. from eigvals_fixed_heur;
+574        									append from eigvals_fixed_heur;
+575        							end;
+576        						else
+577        							do;
+578        								create &result_eigvals. from result_eigvals;
+579        									append from result_eigvals;
+580        							end;
+581
+582
+583        					end;
+584
+585        				else if &beta. = 4 then
+586        					do;
+587        						A = RandNormal( &N., shape(0, &N., 1), I(&N.));
+588        						B = RandNormal( &N., shape(0, &N., 1), I(&N.));
+589        						C = RandNormal( &N., shape(0, &N., 1), I(&N.));
+590        						D = RandNormal( &N., shape(0, &N., 1), I(&N.));
+591
+592        						Re_diag  =  A + A`;
+593        						Re_ndiag = -C + C;
+594        						Im_diag  =  B - B`;
+595        						Im_ndiag =  D - D`;
+596
+597        						collect_matr = shape(0, 4 * &N., 4 * &N.);
+598
+599        						/* first column */
+600        						collect_matr[1:&N.,         1:&N.] = Re_diag;
+601        						collect_matr[&N.+1:2*&N.,   1:&N.] = Re_ndiag;
+602        						collect_matr[2*&N.+1:3*&N., 1:&N.] = Im_diag;
+603        						collect_matr[3*&N.+1:4*&N., 1:&N.] = Im_ndiag;
+604        						/* second column */
+605        						collect_matr[1:&N.,         &N.+1:2*&N.] = - Re_ndiag;
+606        						collect_matr[&N.+1:2*&N.,   &N.+1:2*&N.] = Re_diag;
+607        						collect_matr[2*&N.+1:3*&N., &N.+1:2*&N.] = Im_ndiag;
+608        						collect_matr[3*&N.+1:4*&N., &N.+1:2*&N.] = - Im_diag;
+609        						/* third column */
+610        						collect_matr[1:&N.,         2*&N.+1:3*&N.] = -Im_diag;
+611        						collect_matr[&N.+1:2*&N.,   2*&N.+1:3*&N.] = -Im_ndiag;
+612        						collect_matr[2*&N.+1:3*&N., 2*&N.+1:3*&N.] = Re_diag;
+613        						collect_matr[3*&N.+1:4*&N., 2*&N.+1:3*&N.] = Re_ndiag;
+614        						/* third column */
+615        						collect_matr[1:&N.,         3*&N.+1:4*&N.] = -Im_ndiag;
+616        						collect_matr[&N.+1:2*&N.,   3*&N.+1:4*&N.] = Im_diag;
+617        						collect_matr[2*&N.+1:3*&N., 3*&N.+1:4*&N.] = -Re_ndiag;
+618        						collect_matr[3*&N.+1:4*&N., 3*&N.+1:4*&N.] = Re_diag;
+619
+620
+621        						eigvecs = eigvec(collect_matr);
+622        						result_eigvals = eigval(eigvecs);
+623
+624        						if &heurestic_fix. then
+625        							do;
+626        								eigvals_fixed_heur = shape(0, &N., 2);
+627        								probs_for_heurestic = shape(0, &N., 1);
+628        								call randgen(probs_for_heurestic, "Uniform");
+629
+630
+631
+632        								do i=1 to &N.;
+633        									if probs_for_heurestic[i] < 0.25 then
+634        										eigvals_fixed_heur[i,] = result_eigvals[2*i-1,];
+635
+636        									else if probs_for_heurestic[i] < 0.5 then
+637        										eigvals_fixed_heur[i,] = result_eigvals[2*i,];
+638
+639        									else if probs_for_heurestic[i] < 0.75 then
+640        										eigvals_fixed_heur[i,] = result_eigvals[4*&N. - 2*i+1,];
+641
+642        									else
+643        										eigvals_fixed_heur[i,] = result_eigvals[4*&N. - 2*i+2,];
+644        								end;
+645
+646        								create &result_eigvals. from eigvals_fixed_heur;
+647        									append from eigvals_fixed_heur;
+648        							end;
+649        						else
+650        							do;
+651        								create &result_eigvals. from result_eigvals;
+652        									append from result_eigvals;
+653        							end;
+654        					end;
+655
+656        				else
+657        					do;
+658        						print "For Hermite version Beta has to be 1, 2 or 4.";
+659        					end;
+660        			end;
+661
+662        		else if "%upcase(&haar_mode.)" = "QR" then
+663        			do;
+664        				if &beta. = 1 then
+665        					do;
+666        						A = RandNormal( &N., shape(0, &N., 1), I(&N.));
+667        						call qr(Q, R, piv, indep, A);
+668        						D = vecdiag(R); /* should there be a transposition here? */
+669              					U = Q # sign(D);
+670        						result_eigvals = eigval(U);
+671
+672        						create &result_eigvals. from result_eigvals;
+673        							append from result_eigvals;
+674        					end;
+675
+676        				else
+677        					do;
+678        						print "`QR` method not provided for `beta` ither than 1";
+679        					end;
+680        			end;
+681
+682        		else
+683        			do;
+684        				print "Wrong haar_mode supplied --- only `Hermite` and `QR` are available";
+685        			end;
+686        	quit;
+687        %mend;
+688
+689
+690        %macro mu_ref_unif_unit_circle_sampler(result_eigvals, beta=2, size=10, normalize=1, heurestic_fix=1, random_state=1618); /* normalization does nothing here */
+691
+692        	proc iml;
+693        		call streaminit(&random_state.);
+694        		if &beta. = int(&beta.) && sign(&beta.) = 1 then
+695        			do;
+696        				alpha_re = shape(0, &size., 1);
+697        				alpha_im = shape(0, &size., 1);
+698        				do i=1 to &size.;
+699        					nu = 1 + &beta. * (&size. - i);
+700        					gauss_vec = RandNormal(1, shape(0, nu+1, 1), I(nu+1));
+701        					alpha_re[i] = gauss_vec[1] / norm(gauss_vec);
+702        					alpha_im[i] = gauss_vec[2] / norm(gauss_vec);
+703        				end;
+704
+705        				rho = sqrt( 1 - alpha_re[1:&size.-1]##2 - alpha_im[1:&size.-1]##2 );
+706
+707        				L = shape(0, 2*(&size.), 2*(&size.));
+708        				M = shape(0, 2*(&size.), 2*(&size.));
+709
+710        				M[1,1] = 1;
+711        				M[&size.+1,&size.+1] = 1;
+712        				if mod(&size., 2) = 0 then
+713        					do;
+714        						do i=1 to int(&size./2);
+715        							/* L */
+716
+717        							/* over diagonal */
+718        							L[2*i-1, 2*i] = rho[2*i-1];
+719        							L[2*i-1 + &size., 2*i + &size.] = rho[2*i-1];
+720        							/* diagonal */
+721        							L[2*i-1, 2*i-1] = alpha_re[2*i-1];
+722        							L[2*i, 2*i] = -alpha_re[2*i-1];
+723        							L[2*i-1 + &size., 2*i-1 + &size.] = alpha_re[2*i-1];
+724        							L[2*i + &size., 2*i + &size.] = -alpha_re[2*i-1];
+725
+726        							L[2*i-1 + &size., 2*i-1] = -alpha_im[2*i-1];
+727        							L[2*i + &size., 2*i] = -alpha_im[2*i-1];
+728        							L[2*i-1 , 2*i-1 + &size.] = alpha_im[2*i-1];
+729        							L[2*i, 2*i + &size.] = alpha_im[2*i-1];
+730        							/* under diagonal */
+731        							L[2*i, 2*i-1] = rho[2*i-1];
+732        							L[2*i + &size., 2*i-1 + &size.] = rho[2*i-1];
+733        						end;
+734
+735
+736        						do i=1 to int(&size./2)-1;
+737        							/* M */
+738
+739        							/* over diagonal */
+740        							M[2*i, 2*i+1] = rho[2*i];
+741        							M[2*i + &size., 2*i + &size.+1] = rho[2*i];
+742        							/* diagonal */
+743        							M[2*i, 2*i] = alpha_re[2*i];
+744        							M[2*i+1, 2*i+1] = -alpha_re[2*i];
+745        							M[2*i + &size., 2*i + &size.] = alpha_re[2*i];
+746        							M[2*i+1 + &size., 2*i+1 + &size.] = -alpha_re[2*i];
+747
+748        							M[2*i+ &size., 2*i] = -alpha_im[2*i];
+749        							M[2*i+1+ &size., 2*i+1] = -alpha_im[2*i];
+750        							M[2*i, 2*i + &size.] = alpha_im[2*i];
+751        							M[2*i+1, 2*i+1 + &size.] = alpha_im[2*i];
+752        							/* under diagonal */
+753        							M[2*i+1, 2*i] = rho[2*i];
+754        							M[2*i+1 + &size., 2*i + &size.] = rho[2*i];
+755        						end;
+756        						M[&size.,&size.] = alpha_re[&size.];
+757        						M[2*(&size.), 2*(&size.)] = alpha_re[&size.];
+758        						M[&size., 2*(&size.)] = alpha_im[&size.];
+759        						M[2*(&size.), &size.] = -alpha_im[&size.];
+760        					end;
+761        				else
+762        					do;
+763        						/* L */
+764        						L[&size., &size.] = alpha_re[&size.];
+765        						L[2*(&size.), 2*(&size.)] = alpha_re[&size.];
+766        						L[&size., 2*(&size.)] = alpha_im[&size.];
+767        						L[2*(&size.), &size.] = -alpha_im[&size.];
+768
+769        						do i=1 to int(&size./2);
+770        							/* over diagonal */
+771        							L[2*i-1, 2*i] = rho[2*i-1];
+772        							L[2*i-1 + &size., 2*i + &size.] = rho[2*i-1];
+773        							/* diagonal */
+774        							L[2*i-1, 2*i-1] = alpha_re[2*i-1];
+775        							L[2*i, 2*i] = -alpha_re[2*i-1];
+776        							L[2*i-1 + &size., 2*i-1 + &size.] = alpha_re[2*i-1];
+777        							L[2*i + &size., 2*i + &size.] = -alpha_re[2*i-1];
+778
+779        							L[2*i-1 + &size., 2*i-1] = -alpha_im[2*i-1];
+780        							L[2*i + &size., 2*i] = -alpha_im[2*i-1];
+781        							L[2*i-1 , 2*i-1 + &size.] = alpha_im[2*i-1];
+782        							L[2*i, 2*i + &size.] = alpha_im[2*i-1];
+783        							/* under diagonal */
+784        							L[2*i, 2*i-1] = rho[2*i-1];
+785        							L[2*i + &size., 2*i-1 + &size.] = rho[2*i-1];
+786
+787        							/* M */
+788
+789        							/* over diagonal */
+790        							M[2*i, 2*i+1] = rho[2*i];
+791        							M[2*i + &size., 2*i + &size.+1] = rho[2*i];
+792        							/* diagonal */
+793        							M[2*i, 2*i] = alpha_re[2*i];
+794        							M[2*i+1, 2*i+1] = -alpha_re[2*i];
+795        							M[2*i + &size., 2*i + &size.] = alpha_re[2*i];
+796        							M[2*i+1 + &size., 2*i + &size.+1] = -alpha_re[2*i];
+797
+798        							M[2*i + &size., 2*i] = -alpha_im[2*i];
+799        							M[2*i+1 + &size., 2*i+1] = -alpha_im[2*i];
+800        							M[2*i , 2*i + &size.] = alpha_im[2*i];
+801        							M[2*i+1, 2*i + &size.+1] = alpha_im[2*i];
+802        							/* under diagonal */
+803        							M[2*i+1, 2*i] = rho[2*i];
+804        							M[2*i+1 + &size., 2*i + &size.] = rho[2*i];
+805        						end;
+806        					end;
+807
+808        				result_eigvals = eigval(L*M);
+809
+810        				if &heurestic_fix. then
+811        							do;
+812        								eigvals_fixed_heur = shape(0, &size., 2);
+813        								probs_for_heurestic = shape(0, &size., 1);
+814        								call randgen(probs_for_heurestic, "Uniform");
+815
+816
+817
+818        								do i=1 to &size.;
+819        									if probs_for_heurestic[i] < 0.5 then
+820        										eigvals_fixed_heur[i,] = result_eigvals[2*i-1,];
+821        									else
+822        										eigvals_fixed_heur[i,] = result_eigvals[2*i,];
+823        								end;
+824
+825        								create &result_eigvals. from eigvals_fixed_heur;
+826        									append from eigvals_fixed_heur;
+827        							end;
+828        				else
+829        							do;
+830        								create &result_eigvals. from result_eigvals;
+831        									append from result_eigvals;
+832        							end;
+833        			end;
+834        		else
+835        			do;
+836        				print "`beta` must be positive integer. Given: &beta.";
+837        			end;
+838        	quit;
+839        %mend;
+840
+841
+842
+843        /*
+844        	GINIBRE
+845        */
+846
+847
+848        %macro ginibre_sampler_full(result_eigvals, N, normalize=1, heurestic_fix=1, random_state=1618);
+849
+850        	proc iml;
+851        		call streaminit(&random_state.);
+852        		A = RandNormal( &N., shape(0, &N., 1), I(&N.));
+853        		B = RandNormal( &N., shape(0, &N., 1), I(&N.));
+854
+855            	collect_matrix = shape(0, 2*&N., 2*&N.);
+856        		collect_matrix[1:&N., 1:&N.] = A;
+857        		collect_matrix[&N.+1:2*&N., 1:&N.] = B;
+858        		collect_matrix[1:&N.,&N.+1:2*&N.] = -B;
+859        		collect_matrix[&N.+1:2*&N.,&N.+1:2*&N.] = A;
+860
+861        		result_eigvals = eigval(collect_matrix)/sqrt(2);
+862        		if &normalize. then
+863        			do;
+864        				result_eigvals = result_eigvals / sqrt(&N.);
+865        			end;
+866
+867        		if &heurestic_fix. then
+868        			do;
+869        				eigvals_fixed_heur = shape(0, &N., 2);
+870        				probs_for_heurestic = shape(0, &N., 1);
+871        				call randgen(probs_for_heurestic, "Uniform");
+872
+873        				do i=1 to &N.;
+874        					if probs_for_heurestic[i] < 0.5 then
+875        						eigvals_fixed_heur[i,] = result_eigvals[2*i-1,];
+876        					else
+877        						eigvals_fixed_heur[i,] = result_eigvals[2*i,];
+878        				end;
+879
+880        				create &result_eigvals. from eigvals_fixed_heur;
+881        					append from eigvals_fixed_heur;
+882        			end;
+883        		else
+884        			do;
+885        				create &result_eigvals. from result_eigvals;
+886        					append from result_eigvals;
+887        			end;
+888
+889        	quit;
+890        %mend;
+891
+892
+893        %macro sample_from_beta_ensemble_full(
+894        	result_eigvals,
+895        	ensemble_version,
+896        	M_1, M_2, /* M variables only for Laguerre (first) and Jacobi (both) */
+897        	size=10,
+898        	beta=2,
+899        	normalize=1,
+900        	haar_mode="Hermite", /* haar_mode only available for circular ensemble */
+901        	heurestic_fix=1, /* heurestic_fix only available for circular ensemble */
+902        	random_state=1618);
+903
+904        	%if %upcase(&ensemble_version.) = HERMITE %then
+905        		%hermite_sampler_full(
+906        			result_eigvals=&result_eigvals.,
+907        			size=&size.,
+908        			beta=&beta.,
+909        			normalize=&normalize.,
+910        			random_state=&random_state.);
+911
+912        	%else %if %upcase(&ensemble_version.) = LAGUERRE %then
+913        		%laguerre_sampler_full(
+914        			result_eigvals=&result_eigvals.,
+915        			M=&M_1.,
+916        			N=&size.,
+917        			beta=&beta.,
+918        			normalize=&normalize.,
+919        			random_state=&random_state.);
+920
+921        	%else %if %upcase(&ensemble_version.) = JACOBI %then
+922        		%jacobi_sampler_full(
+923        			result_eigvals=&result_eigvals.,
+924        			M_1=&M_1.,
+925        			M_2=&M_2.,
+926        			N=&size.,
+927        			beta=&beta.,
+928        			normalize=&normalize.,
+929        			random_state=&random_state.);
+930
+931        	%else %if %upcase(&ensemble_version.) = CIRCULAR %then
+932        		%circular_sampler_full(
+933        			result_eigvals=&result_eigvals.,
+934        			N=&size.,
+935        			beta=&beta.,
+936        			haar_mode=&haar_mode.,
+937        			normalize=&normalize.,
+938        			heurestic_fix=&heurestic_fix.,
+939        			random_state=&random_state.); /*normalization does nothing here */
+940
+941        	%else %if %upcase(&ensemble_version.) = GINIBRE %then
+942        		%ginibre_sampler_full(
+943        			result_eigvals=&result_eigvals.,
+944        			N=&size.,
+945        			normalize=&normalize.,
+946        			heurestic_fix=&heurestic_fix.,
+947        			random_state=&random_state.);
+948
+949        	%else
+950        		%put Wrong type supplied - only Hermite, Laguerre, Jacobi, and Circular are available.;
+951
+952        %mend;
+953
+954
+955        %macro sample_from_beta_ensemble_banded(
+956        	result_eigvals,
+957        	ensemble_version,
+958        	size=10,
+959        	beta=2,
+960        	/* distribution specific parameters */
+961        	loc=0.0,
+962        	scale=1.0,
+963        	shape = 1.0,
+964        	a = 1.0,
+965        	b = 1.0,
+966        	/* parameters for the algorithm */
+967        	normalize=1,
+968        	heurestic_fix=1,
+969        	random_state=1618);
+970
+971        	%if %upcase(&ensemble_version.) = HERMITE %then
+972        		%do;
+973        			%mu_ref_normal_sampler_tridiag(
+974        				result_eigvals = &result_eigvals.,
+975        				size=&size.,
+976        				loc=&loc.,
+977        				scale=&scale.,
+978        				beta=&beta.,
+979        				normalize=&normalize.,
+980        				random_state=&random_state.);
+981        		%end;
+982
+983        	%else %if %upcase(&ensemble_version.) = LAGUERRE %then
+984        		%do;
+985        			%mu_ref_gamma_sampler_tridiag(
+986        				result_eigvals=&result_eigvals.,
+987        				shape=&shape.,
+988        				scale=&scale.,
+989        				size=&size.,
+990        				beta=&beta.,
+991        				normalize=&normalize.,
+992        				random_state=&random_state.);
+993        		%end;
+994
+995        	%else %if %upcase(&ensemble_version.) = JACOBI %then
+996        		%do;
+997        			%mu_ref_beta_sampler_tridiag(
+998        				result_eigvals=&result_eigvals.,
+999        				a=&a.,
+1000       				b=&b.,
+1001       				beta=&beta.,
+1002       				size=&size.,
+1003       				normalize=&normalize.,
+1004       				random_state=&random_state.); /* normalization does nothing here */
+1005       		%end;
+1006
+1007       	%else %if %upcase(&ensemble_version.) = CIRCULAR %then
+1008       		%do;
+1009       			%mu_ref_unif_unit_circle_sampler(
+1010       				result_eigvals=&result_eigvals.,
+1011       				beta=&beta.,
+1012       				size=&size.,
+1013       				normalize=&normalize.,
+1014       				heurestic_fix=&heurestic_fix.,
+1015       				random_state=&random_state.); /* normalization does nothing here */
+1016       		%end;
+1017
+1018       	%else
+1019       		%do;
+1020       			%put Wrong type supplied - only Hermite, Laguerre, Jacobi, and Circular are available.;
+1021       		%end;
+1022
+1023       %mend;
+1024
+1025
+1026
+1027       %hermite_sampler_full(work.herm, size=8, beta=2, random_state=1618);
+NOTE: PROC IML 
+
+
+NOTE: PROC IML elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+1028       proc print data=work.herm; run;
+NOTE: PROC PRINT data=WORK.HERM
+
+NOTE: PROC PRINT completed: 8 observations printed, 1 variables
+
+NOTE: There were 8 observations read from the data set WORK.HERM.
+NOTE: PROC PRINT elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+1029       %mu_ref_normal_sampler_tridiag(work.tri, size=8, beta=2, random_state=1618);
+NOTE: PROC IML 
+
+
+NOTE: PROC IML elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+1030       proc print data=work.tri; run;
+NOTE: PROC PRINT data=WORK.TRI
+
+NOTE: PROC PRINT completed: 8 observations printed, 1 variables
+
+NOTE: There were 8 observations read from the data set WORK.TRI.
+NOTE: PROC PRINT elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+1031       %put %semi_circle_law(0.5);
+0.30820222202914

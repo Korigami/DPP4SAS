@@ -1,0 +1,22 @@
+{
+  "_captured_at": "2026-12-02T23:31:48.426124Z",
+  "_captured_run_id": "r_e64fc9591f984b189256587f2e5da67e",
+  "status": "ok",
+  "exit_code": 1,
+  "log_contains": [
+    "NOTE: PROC IML",
+    "NOTE: PROC IML elapsed:",
+    "NOTE: PROC PRINT data=WORK.K",
+    "NOTE: The data set WORK.L has 4 observations and 4 variables."
+  ],
+  "log_does_not_contain": [
+    "ERROR:",
+    "[JENNER-ERROR"
+  ],
+  "diagnostics": {
+    "parse_warnings": [],
+    "runtime_warnings": [
+      "The variable j in the DROP, KEEP, or RENAME list has never been referenced."
+    ]
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "bundle": "t003_utils_kernel_helpers",
+  "source_file": "SAS4GL/macros/utils.sas",
+  "source_blob_sha": "bc984a319793d09593f956aabddfb0903e9b831d",
+  "source_commit": "55abdc7e873cb387c4457cf820a7e1c3c7d74faf",
+  "notes": "%compute_K (PROC IML), %alter_kernel_for_comparison, %create_identity_matrix, %generate_random on a 4x4 inline L-ensemble kernel (datalines); %get_eigendecomposition not called; script.sas is the source file followed by the caller lines"
+}
